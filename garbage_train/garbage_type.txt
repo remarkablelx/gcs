@@ -1,0 +1,13 @@
+0: battery电池
+1: drugs药盒
+2: inner packaging内包装
+3: paper cups纸杯
+4: plastic bottles塑料杯（我觉得养乐多是塑料杯）
+5: metal cans金属罐
+6: waste paper废纸
+7: potato土豆
+8: white radish白萝卜
+9: carrots胡萝卜
+10: porcelain tiles瓷片
+11: pebbles鹅卵石
+12: bricks砖块

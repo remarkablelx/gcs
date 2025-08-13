@@ -1,0 +1,38 @@
+path: E:\大学学习资料\上课\竞赛\2025年中国大学生工程实践与创新能力大赛\智能垃圾桶\garbage_train\data\test82_refine_expanded_dataset_20x
+train: images/train # train images (relative to 'path') 4 images
+val: images/val
+
+names:
+#  0: recycle
+#  1: harmful
+#  2: kitchen
+#  3: others
+  0: battery
+  1: drugs
+  2: inner packaging
+  3: paper cups
+  4: plastic bottles
+  5: metal cans
+  6: waste paper
+  7: potato
+  8: white radish
+  9: carrots
+  10: porcelain tiles
+  11: pebbles
+  12: bricks
+
+
+epochs: 80
+imgsz: 640
+batch: 16
+optimizer: 'Adam'
+lr0: 0.01
+lrf: 0.001
+weight_decay: 0.0005
+device: 0
+workers: 8
+warmup_epochs: 3
+patience: 50
+augment: True
+mixup: 0.1
+mosaic: 1.0
