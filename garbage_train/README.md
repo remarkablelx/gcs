@@ -1,31 +1,9 @@
-### 这里是garbage打标签训练流程
-### 1. 准备数据
-拍照并且下载到本地，使用`makesense`进行标注，选择`Object Detection`，
-使用如下的顺序（或者导入类别文件）输入标签：
-```
-0: recycle
-1: harmful
-2: kitchen
-3: others
-``` 
+# 🏷️ 垃圾检测数据标注与训练
 
-标注完成后，导出为`YOLO`格式，导出后会生成一个包含`labels`的文件夹，里面是标注好的图片的标签和坐标。
+安装和命令示例见[项目快速开始](../README.md#-快速开始)。以下路径以 `garbage_train/` 为基准。
 
-### 2. 修改文件名并且合并
-执行[modify_file_name.py](modify_file_name.py)
-### 3. 数据增强（与3选择一种就行，且都进行了训练集验证集划分）
-执行[data_extension.py](data_extension.py)
-
-### 4. 数据复制（与2选择一种就行，且都进行了训练集验证集划分）
-修改[data_copy.py](data_copy.py)的路径（最好使用绝对路径），然后直接运行
-
-### 5. 准备训练文件
-修改[dataset.yaml](dataset.yaml)的路径（最好使用绝对路径），可以适当修改不同训练参数
-### 6. 训练
-执行[train.py](train.py)
-### 7. 模型转换
-执行[convert.py](convert.py)，将训练好的模型转换为`ONNX`格式
-### 8. 批量处理
-[infer_label.py](infer_label.py)
-### 9. 重新打标签qt工具
-[relabel_tool.py](relabel_tool.py)
+1. 在 makesense 中选择 Object Detection，按 [dataset.yaml](dataset.yaml) 的 **13 个细分类别**标注并导出 YOLO 格式。中文名称见 [garbage_type.txt](garbage_type.txt)。下位机使用的四种投放类别由上位机映射，不能直接用作这套模型的标签编号。
+2. 将图片和同名的 `.txt` 放在数据集的 `images/train`、`labels/train`。每个目标占一行，依次为类别编号、归一化中心坐标和宽高。默认输入为 `data/dataset_refine/`。
+3. 可选用 `modify_file_name.py` 加前缀并复制到 `outputs/renamed/`，再用 `random_pick.py` 从副本移出验证集。也可以用 `infer_label.py` 生成预测标签，再用 `relabel_tool.py` 校对。预测标签默认保存在 `outputs/predicted_labels/`，不会自动合并到训练集。
+4. `data_copy.py` 默认输出到 `outputs/copied/`，`data_extension.py` 默认输出到 `outputs/augmented/`。两者均支持 `--dataset-dir` 和 `--output-dir`，只处理输入目录下的训练样本。若已留出验证集，可用 `--split-ratio 1` 只扩充训练集，并在 YAML 中将 `val` 指向留出的图片目录。
+5. 检查 YAML 中的 `train` 与 `val`，路径相对于 YAML 文件。用 `train.py` 训练，默认使用随仓库提供的 `yolo11n.pt`。用 `convert.py --model <最佳权重路径>` 导出 ONNX。

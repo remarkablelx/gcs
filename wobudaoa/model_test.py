@@ -1,18 +1,12 @@
-import cv2
+import argparse
 import time
-from ultralytics import YOLO
-# 导入您现有的、功能完备的 TransBelt 类
-from trans import TransBelt
+from pathlib import Path
 
-# --- 1. 参数配置 ---
-# 注意：这里的类别名称顺序必须与您模型训练时 .yaml 文件中的顺序一致
-# names: {0: recycle, 1: harmful, 2: kitchen, 3: others}
-CLASS_NAMES = {
-    0: "recycle",
-    1: "harmful",
-    2: "kitchen",
-    3: "other"
-}
+if __package__:
+    from .trans import TransBelt
+else:
+    from trans import TransBelt
+
 GATE_LINE_Y = 234
 
 
@@ -37,11 +31,17 @@ def print_help_menu():
 
 def main():
     """主测试函数"""
+    parser = argparse.ArgumentParser(description="交互式模型与硬件测试")
+    parser.add_argument("--model", type=Path, default=Path(__file__).resolve().parent / "model/test83_refine_ex.onnx")
+    args = parser.parse_args()
+    import cv2
+    from ultralytics import YOLO
+
     print("[测试工具] 正在初始化...")
 
     # 1. 初始化模型
     try:
-        model = YOLO("/home/pi5/project/python/garbage/model/test727_ex_norgb.onnx", task="detect")
+        model = YOLO(str(args.model), task="detect")
         print("[测试工具] YOLO模型加载成功。")
     except Exception as e:
         print(f"[错误] 加载YOLO模型失败: {e}")
@@ -145,7 +145,7 @@ def main():
             print("\n--- 自动模式 ---")
             if lowest_detection:
                 class_id = int(lowest_detection.cls[0])
-                class_name = CLASS_NAMES.get(class_id, "未知类别")
+                class_name = results[0].names.get(class_id, "未知类别")
                 confidence = float(lowest_detection.conf[0])
                 print(f"识别到最靠下的物体: 【{class_name}】 (置信度: {confidence:.2f})")
                 if belts_to_move:
@@ -159,7 +159,7 @@ def main():
             for box in detections:
                 x1, y1, x2, y2 = map(int, box.xyxy[0])
                 class_id = int(box.cls[0]);
-                class_name = CLASS_NAMES.get(class_id, "未知");
+                class_name = results[0].names.get(class_id, "未知");
                 conf = float(box.conf[0])
                 label = f"{class_name} {conf:.2f}"
                 is_controlled = (
@@ -180,6 +180,7 @@ def main():
     cv2.destroyAllWindows()
     # 确保退出时传送带是停止的
     trans_controller.stop_trans()
+    trans_controller.shutdown()
     print("\n--- 测试结束 ---")
 
 

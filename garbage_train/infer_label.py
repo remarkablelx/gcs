@@ -1,97 +1,63 @@
-import os
+import argparse
 from pathlib import Path
-from ultralytics import YOLO
-from tqdm import tqdm
 
-# ==============================================================================
-#                               配置区域
-# ==============================================================================
+if __package__:
+    from ._dataset import BASE, DATASET, IMAGE_SUFFIXES, OUTPUTS
+else:
+    from _dataset import BASE, DATASET, IMAGE_SUFFIXES, OUTPUTS
 
-# 1. 指定您训练好的模型路径 (可以是 .pt 或 .onnx 文件)
-#    请确保这个模型是您用13个类别训练好的那个
-MODEL_PATH = r"E:\大学学习资料\上课\竞赛\2025年中国大学生工程实践与创新能力大赛\智能垃圾桶\wobudaoa\model\test82_refine_ex.onnx"
-
-# 2. 指定需要进行自动标注的新图片所在的文件夹
-#    *** 这是您唯一需要修改的地方 ***
-IMAGE_DIR = Path(
-    r"E:\大学学习资料\上课\竞赛\2025年中国大学生工程实践与创新能力大赛\智能垃圾桶\garbage_train\data\test82\images\train")
-
-# 3. 指定生成的标签文件 (.txt) 要保存到的文件夹
-#    建议与图片文件夹同级，方便管理
-LABEL_DIR = Path(
-    r"E:\大学学习资料\上课\竞赛\2025年中国大学生工程实践与创新能力大赛\智能垃圾桶\garbage_train\data\test82\labels\train")
-
-# 4. 置信度阈值：只有当模型的预测置信度高于此值时，才会保存为标签
-#    这个值可以根据您的模型效果进行调整 (范围 0.0 - 1.0)
-#    - 如果自动生成的框太多、很多是错的，可以调高这个值 (例如 0.5)
-#    - 如果希望模型尽可能多地找出物体（即使不太确定），可以调低这个值 (例如 0.3)
+MODEL_PATH = BASE.parent / "wobudaoa/model/test82_refine_ex.onnx"
+IMAGE_DIR = DATASET / "images/train"
+LABEL_DIR = OUTPUTS / "predicted_labels"
 CONF_THRESHOLD = 0.4
 
 
-# ==============================================================================
+def auto_label_images(model_path=MODEL_PATH, image_dir=IMAGE_DIR, label_dir=LABEL_DIR,
+                      conf_threshold=CONF_THRESHOLD, device="cpu"):
+    model_path, image_dir, label_dir = map(Path, (model_path, image_dir, label_dir))
+    if not 0 <= conf_threshold <= 1:
+        raise ValueError("置信度阈值必须在 0 到 1 之间")
+    if not model_path.is_file():
+        raise FileNotFoundError(f"模型文件未找到：{model_path}")
+    images = [p for p in sorted(image_dir.iterdir()) if p.is_file() and p.suffix.lower() in IMAGE_SUFFIXES]
+    if not images:
+        raise ValueError(f"未找到图片：{image_dir}")
 
-def auto_label_images():
-    """
-    使用YOLO模型对指定目录的图片进行推理，并生成YOLO格式的标签文件。
-    """
-    # 检查路径是否存在
-    if not Path(MODEL_PATH).exists():
-        print(f"[错误] 模型文件未找到: {MODEL_PATH}")
-        return
-    if not IMAGE_DIR.is_dir():
-        print(f"[错误] 图片目录未找到: {IMAGE_DIR}")
-        return
+    from ultralytics import YOLO
+    from tqdm import tqdm
 
-    # 创建保存标签的目录
-    LABEL_DIR.mkdir(parents=True, exist_ok=True)
-    print(f"生成的标签将保存在: {LABEL_DIR}")
-
-    # 加载YOLO模型
-    try:
-        # --- 修改点 1：明确指定任务类型，消除警告 ---
-        model = YOLO(MODEL_PATH, task='detect')
-        print("YOLO模型加载成功。")
-    except Exception as e:
-        print(f"[错误] 加载模型失败: {e}")
-        return
-
-    # 获取所有图片文件
-    image_files = list(IMAGE_DIR.glob("*.jpg")) + list(IMAGE_DIR.glob("*.png"))
-    if not image_files:
-        print(f"[信息] 在 {IMAGE_DIR} 中没有找到任何图片文件。")
-        return
-
-    print(f"找到 {len(image_files)} 张图片，开始进行自动标注...")
-
-    # 遍历所有图片进行推理
-    for img_path in tqdm(image_files, desc="自动标注进度"):
+    model = YOLO(str(model_path), task="detect")
+    label_dir.mkdir(parents=True, exist_ok=True)
+    for image in tqdm(images, desc="自动标注"):
+        label = label_dir / (image.stem + ".txt")
+        if label.exists():
+            print(f"保留已有标签：{label}")
+            continue
         try:
-            # --- 修改点 2：在执行推理时，强制使用CPU ---
-            results = model(img_path, conf=CONF_THRESHOLD, verbose=False, device='cpu')
-            result = results[0]  # 获取第一张图片的结果
-
-            # 准备保存标签的文件路径
-            label_path = LABEL_DIR / f"{img_path.stem}.txt"
-
-            with open(label_path, 'w') as f:
-                # 遍历所有检测到的边界框
-                for box in result.boxes:
-                    # 获取类别ID
-                    class_id = int(box.cls)
-
-                    # 获取归一化的xywh坐标 (YOLO标准格式)
-                    # box.xywhn 是一个包含 [x_center, y_center, width, height] 的张量
-                    x_center, y_center, width, height = box.xywhn[0].tolist()
-
-                    # 写入文件
-                    f.write(f"{class_id} {x_center:.6f} {y_center:.6f} {width:.6f} {height:.6f}\n")
-
-        except Exception as e:
-            print(f"\n处理图片 {img_path.name} 时发生错误: {e}")
-
-    print("\n自动标注完成！")
-    print("下一步建议：使用 relabel_tool.py 工具对生成的标签进行检查和微调。")
+            result = model(image, conf=conf_threshold, verbose=False, device=device)[0]
+            lines = []
+            for box in result.boxes:
+                coords = " ".join(f"{v:.6f}" for v in box.xywhn[0].tolist())
+                lines.append(f"{int(box.cls)} {coords}\n")
+            with label.open("x", encoding="utf-8") as file:
+                file.writelines(lines)
+        except Exception as exc:
+            print(f"处理 {image.name} 失败：{exc}")
 
 
-if __name__ == '__main__':
-    auto_label_images()
+def main():
+    parser = argparse.ArgumentParser(description="使用 YOLO 生成标签，保留已有文件",
+                                     formatter_class=argparse.ArgumentDefaultsHelpFormatter)
+    parser.add_argument("--model", dest="model_path", type=Path, default=MODEL_PATH, help="ONNX 或 PT 模型")
+    parser.add_argument("--images-dir", dest="image_dir", type=Path, default=IMAGE_DIR, help="待标注图片目录")
+    parser.add_argument("--labels-dir", dest="label_dir", type=Path, default=LABEL_DIR, help="预测标签输出目录")
+    parser.add_argument("--conf", dest="conf_threshold", type=float, default=CONF_THRESHOLD, help="置信度阈值")
+    parser.add_argument("--device", default="cpu", help="推理设备，如 cpu 或 0")
+    try:
+        auto_label_images(**vars(parser.parse_args()))
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
+
+
+if __name__ == "__main__":
+    main()

@@ -1,8 +1,7 @@
 # yolo_thread.py (更新版：纯逻辑线程)
 
 from PySide6.QtCore import QThread, Signal
-from ultralytics import YOLO
-from trans import TransBelt
+from pathlib import Path
 import cv2
 import time
 import numpy as np
@@ -10,6 +9,11 @@ import serial
 import os
 import traceback
 from collections import Counter
+
+if __package__:
+    from .trans import TransBelt
+else:
+    from trans import TransBelt
 
 
 class Yolo_Thread(QThread):
@@ -52,8 +56,11 @@ class Yolo_Thread(QThread):
 
     def load_models_and_camera(self):
         try:
-            if self.model is None: self.model = YOLO(
-                "/home/pi5/project/python/garbage/model/test83_refine_ex.onnx", task="detect")
+            if self.model is None:
+                from ultralytics import YOLO
+
+                model_path = Path(__file__).resolve().parent / "model/test83_refine_ex.onnx"
+                self.model = YOLO(str(model_path), task="detect")
             self.camera = cv2.VideoCapture(0)
             if not self.camera.isOpened(): print("[严重错误] 摄像头无法打开！"); return False
             self.camera.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
@@ -197,7 +204,7 @@ class Yolo_Thread(QThread):
         try:
             if not self.trans.is_connected():
                 if not self.trans.initialize_hardware(): raise serial.SerialException("硬件初始化失败")
-            if not os.path.exists(self.trans.uart.name): raise serial.SerialException(
+            if os.name != "nt" and not os.path.exists(self.trans.uart.name): raise serial.SerialException(
                 f"设备文件 {self.trans.uart.name} 已消失")
             self.trans.send_heartbeat()
             if not self.hardware_is_ready:

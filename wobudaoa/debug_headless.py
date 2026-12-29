@@ -1,6 +1,11 @@
 import time
-from yolo_thread import Yolo_Thread
-from trans import TransBelt  # 虽然 Yolo_Thread 已经导入了，但为了清晰，我们也导入
+
+if __package__:
+    from .trans import TransBelt
+    from .yolo_thread import Yolo_Thread
+else:
+    from trans import TransBelt
+    from yolo_thread import Yolo_Thread
 
 
 def run_headless_debug_mode():
@@ -21,7 +26,7 @@ def run_headless_debug_mode():
         # 1. 创建 Yolo_Thread 实例
         # 这会打印出所有来自 __init__ 方法的 [诊断] 日志。
         print("--- 正在创建 Yolo_Thread 实例... ---")
-        yolo_worker = Yolo_Thread()
+        yolo_worker = Yolo_Thread(TransBelt())
         print("--- Yolo_Thread 实例创建完毕。 ---\n")
 
         # 2. 直接调用 run() 方法进入主循环
@@ -41,8 +46,8 @@ def run_headless_debug_mode():
 
     finally:
         # 确保程序退出时，串口和摄像头被释放
-        if yolo_worker and hasattr(yolo_worker, 'trans') and yolo_worker.trans.uart:
-            yolo_worker.trans.uart.close()
+        if yolo_worker and yolo_worker.trans.is_connected():
+            yolo_worker.trans.shutdown()
             print("[调试] 串口已关闭。")
         if yolo_worker and hasattr(yolo_worker, 'camera') and yolo_worker.camera.isOpened():
             yolo_worker.camera.release()

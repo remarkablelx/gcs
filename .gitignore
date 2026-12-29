@@ -1,0 +1,21 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+.pytest_cache/
+.coverage
+htmlcov/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.log
+
+# Local experiments and generated datasets
+runs/
+*.cache
+garbage_train/outputs/
+garbage_train/data/*_copy_dataset_*/
+garbage_train/data/*_expanded_dataset_*/
+wobudaoa/camera/test_img/

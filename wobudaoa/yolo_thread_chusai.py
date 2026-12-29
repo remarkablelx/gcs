@@ -1,14 +1,18 @@
 # yolo_thread.py
 
 from PySide6.QtCore import QThread, Signal
-from ultralytics import YOLO
-from trans import TransBelt
+from pathlib import Path
 import cv2
 import time
 import numpy as np
 import serial
 import os
 import traceback
+
+if __package__:
+    from .trans import TransBelt
+else:
+    from trans import TransBelt
 
 
 def calculate_iou(boxA, boxB):
@@ -70,8 +74,11 @@ class Yolo_Thread(QThread):
 
     def load_models_and_camera(self):
         try:
-            if self.model is None: self.model = YOLO(
-                "/home/pi5/project/python/garbage/model/test83_refine_ex.onnx", task="detect")
+            if self.model is None:
+                from ultralytics import YOLO
+
+                model_path = Path(__file__).resolve().parent / "model/test83_refine_ex.onnx"
+                self.model = YOLO(str(model_path), task="detect")
             self.camera = cv2.VideoCapture(0)
             if not self.camera.isOpened(): print("[严重错误] 摄像头无法打开！"); return False
             return True
@@ -191,7 +198,7 @@ class Yolo_Thread(QThread):
                     raise serial.SerialException("硬件初始化失败，无法建立连接。")
 
             # 步骤 2: 验证设备文件是否存在 (此时 self.trans.uart 必然存在)
-            if not os.path.exists(self.trans.uart.name):
+            if os.name != "nt" and not os.path.exists(self.trans.uart.name):
                 raise serial.SerialException(f"设备文件 {self.trans.uart.name} 已消失，连接中断。")
 
             # 步骤 3: 发送心跳包以确认通信正常
