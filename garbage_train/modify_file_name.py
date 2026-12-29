@@ -1,31 +1,44 @@
-# 假如我需要对文件夹里面的文件进行重命名，就是加前缀，怎么操作，
-# 比如我要对E:\大学学习资料\上课\竞赛\2025年中国大学生工程实践与创新能力大赛\智能垃圾桶\garbage_train\data\test728\images\train
-# 和E:\大学学习资料\上课\竞赛\2025年中国大学生工程实践与创新能力大赛\智能垃圾桶\garbage_train\data\test728\labels\train
-# 下的图片和标签文件进行重命名，加上前缀“test728_”，然后复制保存在另外一个文件夹中，那么可以使用Python脚本来实现这个功能。以下是一个示例脚本：
-
-import os
+import argparse
 import shutil
+from pathlib import Path
+
+BASE = Path(__file__).resolve().parent
+SOURCE = BASE / "data/dataset_refine"
+DEST = BASE / "outputs/renamed"
+
+
 def rename_and_copy_files(src_images, src_labels, dest_images, dest_labels, prefix):
-    # Ensure destination directories exist
-    os.makedirs(dest_images, exist_ok=True)
-    os.makedirs(dest_labels, exist_ok=True)
+    if any(char in prefix for char in ("/", chr(92), ":")):
+        raise ValueError("前缀不能包含路径分隔符或盘符")
+    jobs = []
+    for source, target, suffixes in (
+        (src_images, dest_images, {".jpg", ".jpeg", ".png"}),
+        (src_labels, dest_labels, {".txt"}),
+    ):
+        for path in sorted(Path(source).iterdir()):
+            if path.is_file() and path.suffix.lower() in suffixes:
+                dest = Path(target) / (prefix + path.name)
+                if dest.exists():
+                    raise FileExistsError(f"目标已存在：{dest}")
+                jobs.append((path, dest))
+    for path, dest in jobs:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(path, dest)
 
-    # Rename and copy image files
-    for filename in os.listdir(src_images):
-        if filename.endswith(('.jpg', '.jpeg', '.png')):  # Add more extensions if needed
-            new_name = prefix + filename
-            shutil.copy(os.path.join(src_images, filename), os.path.join(dest_images, new_name))
 
-    # Rename and copy label files
-    for filename in os.listdir(src_labels):
-        if filename.endswith('.txt'):  # Assuming labels are in .txt format
-            new_name = prefix + filename
-            shutil.copy(os.path.join(src_labels, filename), os.path.join(dest_labels, new_name))
-# Example usage
+def main():
+    parser = argparse.ArgumentParser(description="按相同前缀复制图片及标签",
+                                     formatter_class=argparse.ArgumentDefaultsHelpFormatter)
+    parser.add_argument("--src-images", type=Path, default=SOURCE / "images/train", help="源图片目录")
+    parser.add_argument("--src-labels", type=Path, default=SOURCE / "labels/train", help="源标签目录")
+    parser.add_argument("--dest-images", type=Path, default=DEST / "images/train", help="目标图片目录")
+    parser.add_argument("--dest-labels", type=Path, default=DEST / "labels/train", help="目标标签目录")
+    parser.add_argument("--prefix", default="refine_", help="文件名前缀")
+    try:
+        rename_and_copy_files(**vars(parser.parse_args()))
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
 
-src_images = r'E:\大学学习资料\上课\竞赛\2025年中国大学生工程实践与创新能力大赛\智能垃圾桶\garbage_train\data\test728\images\train'
-src_labels = r'E:\大学学习资料\上课\竞赛\2025年中国大学生工程实践与创新能力大赛\智能垃圾桶\garbage_train\data\test728\labels\train'
-dest_images = r'E:\大学学习资料\上课\竞赛\2025年中国大学生工程实践与创新能力大赛\智能垃圾桶\garbage_train\data\test728\images\renamed'
-dest_labels = r'E:\大学学习资料\上课\竞赛\2025年中国大学生工程实践与创新能力大赛\智能垃圾桶\garbage_train\data\test728\labels\renamed'
-prefix = 'test728_'
-rename_and_copy_files(src_images, src_labels, dest_images, dest_labels, prefix)
+
+if __name__ == "__main__":
+    main()

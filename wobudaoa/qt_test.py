@@ -3,7 +3,7 @@
 import sys
 import time
 import cv2
-import os
+from pathlib import Path
 
 from PySide6.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QHBoxLayout,
@@ -15,13 +15,16 @@ from PySide6.QtGui import QIcon, QPainter, QPixmap, QImage
 from PySide6.QtCharts import (
     QChartView, QChart, QBarSeries, QBarSet, QBarCategoryAxis, QValueAxis,
 )
-# 【修改】导入更新后的 yolo_thread
-from yolo_thread import Yolo_Thread
-from trans import TransBelt
+if __package__:
+    from .trans import TransBelt
+    from .yolo_thread import Yolo_Thread
+else:
+    from trans import TransBelt
+    from yolo_thread import Yolo_Thread
 
 
 def get_resource_path(relative_path):
-    return relative_path
+    return str(Path(__file__).resolve().parent / relative_path)
 
 
 class HardwareMonitorThread(QThread):
@@ -59,7 +62,7 @@ class VideoPlayer(QWidget):
         self.video_label = QLabel()
         self.video_label.setScaledContents(True);
         self.layout.addWidget(self.video_label)
-        self.video_path = "/home/pi5/project/python/garbage/video/garbage.mp4"
+        self.video_path = get_resource_path("video/garbage.mp4")
         self.cap = cv2.VideoCapture(self.video_path);
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.update_frame);
@@ -95,7 +98,7 @@ class MainWindow(QWidget):
         self.setWindowTitle("智能垃圾桶系统")
         self.setWindowFlags(Qt.Window | Qt.FramelessWindowHint)
         self.showFullScreen()
-        self.setWindowIcon(QIcon(get_resource_path("/home/pi5/project/python/garbage/img/garbageicon.png")))
+        self.setWindowIcon(QIcon(get_resource_path("img/garbageicon.png")))
         self.garbage_counts = [0, 0, 0, 0]
         self.manzai_garbage_types = ["有害垃圾", "可回收垃圾", "其他垃圾", "厨余垃圾"]
         self.garbage_types = ["可回收垃圾", "有害垃圾", "厨余垃圾", "其他垃圾"]
@@ -210,7 +213,7 @@ class MainWindow(QWidget):
         layout.addLayout(first_row);
         second_row = QHBoxLayout();
         logo_label = QLabel()
-        logo_pixmap = QPixmap(get_resource_path("/home/pi5/project/python/garbage/img/logo.png")).scaled(100, 100,
+        logo_pixmap = QPixmap(get_resource_path("img/logo.png")).scaled(100, 100,
                                                                                                          Qt.AspectRatioMode.KeepAspectRatio,
                                                                                                          Qt.TransformationMode.SmoothTransformation)
         logo_label.setPixmap(logo_pixmap);

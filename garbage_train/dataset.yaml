@@ -1,12 +1,8 @@
-path: E:\大学学习资料\上课\竞赛\2025年中国大学生工程实践与创新能力大赛\智能垃圾桶\garbage_train\data\test82_refine_expanded_dataset_20x
-train: images/train # train images (relative to 'path') 4 images
-val: images/val
+# 相对本配置文件；对应 data_extension.py 的默认输出。
+train: outputs/augmented/images/train
+val: outputs/augmented/images/val
 
 names:
-#  0: recycle
-#  1: harmful
-#  2: kitchen
-#  3: others
   0: battery
   1: drugs
   2: inner packaging

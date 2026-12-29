@@ -1,30 +1,35 @@
-import serial
-import time
-import numpy as np
-import cv2
+import os
 import threading
+import time
+
+import numpy as np
+import serial
 
 
 class TransBelt:
-    def __init__(self):
+    top_points = [(155, 91), (200, 89), (249, 87), (297, 89), (348, 88), (397, 90), (446, 88), (493, 89)]
+    bottom_points = [(87, 418), (156, 416), (221, 418), (286, 418), (357, 417), (429, 418), (495, 419), (567, 421)]
+
+    def __init__(self, port=None, baudrate=9600):
+        self.port = port or os.getenv("GCS_UART_PORT") or "/dev/my_uart"
+        if baudrate == 9600:
+            baudrate = os.getenv("GCS_UART_BAUDRATE", baudrate)
+        self.baudrate = int(baudrate)
+        if self.baudrate <= 0:
+            raise ValueError("串口波特率必须为正整数")
+        self.write_lock = threading.Lock()
         self.trans_num = 7
         self.is_moving = False
         self.full_status = [False, False, False, False]
-        # self.last_full_signal_time = 0
         self.lock = threading.Lock()
         self.block_event = threading.Event()
-        # ▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼ 【新增】 ▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼
-        # 用于在解除阻塞后，请求上层逻辑重置状态
         self.reset_requested = False
         self.reset_lock = threading.Lock()
-        # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲ 【新增】 ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
         self.uart = None
         self.listener_thread = None
         self.is_listener_running = False
 
-        top_points = [(155, 91), (200, 89), (249, 87), (297, 89), (348, 88), (397, 90), (446, 88), (493, 89)]
-        bottom_points = [(87, 418), (156, 416), (221, 418), (286, 418), (357, 417), (429, 418), (495, 419), (567, 421)]
-
+        top_points, bottom_points = self.top_points, self.bottom_points
         self.belts_corners = []
         for i in range(7):
             self.belts_corners.append(np.array([
@@ -41,17 +46,20 @@ class TransBelt:
         }
 
     def is_connected(self):
-        return self.uart and self.uart.is_open
+        uart = self.uart
+        return uart is not None and uart.is_open
 
     def initialize_hardware(self):
         try:
-            self.uart = serial.Serial("/dev/my_uart", 9600, timeout=1, write_timeout=2)
-            if not self.uart.isOpen(): self.uart.open()
+            with self.write_lock:
+                if not self.is_connected():
+                    self.uart = serial.Serial(self.port, self.baudrate, timeout=1, write_timeout=2)
+                    if not self.uart.is_open:
+                        self.uart.open()
             print("[初始化] 串口连接成功。")
             self.close_gate()
             self.is_listener_running = True
             self.block_event.set()
-            #【修改】确保每次初始化时重置请求为False
             with self.reset_lock:
                 self.reset_requested = False
             if self.listener_thread is None or not self.listener_thread.is_alive():
@@ -61,7 +69,7 @@ class TransBelt:
             return True
         except serial.SerialException as e:
             print(f"[初始化错误] 无法打开串口: {e}")
-            self.uart = None
+            self.shutdown()
             return False
 
     def shutdown(self):
@@ -70,19 +78,33 @@ class TransBelt:
         self.block_event.set()
         if self.listener_thread and self.listener_thread.is_alive():
             self.listener_thread.join(timeout=1.0)
-        if self.uart and self.uart.isOpen():
+        with self.write_lock:
             try:
-                self.uart.close()
-            except Exception as e:
+                if self.is_connected():
+                    self.uart.close()
+            except serial.SerialException as e:
                 print(f"[硬件] 关闭串口时发生错误: {e}")
-        self.uart = None
+            finally:
+                self.uart = None
+                self.is_moving = False
         self.listener_thread = None
         print("[硬件] 硬件接口已完全关闭。")
 
+    def _write_frame(self, frame, *, moving=None, required=False):
+        # 移动状态和写入必须在同一临界区，避免停止指令读到旧状态。
+        with self.write_lock:
+            if not self.is_connected():
+                if required:
+                    raise serial.SerialException("Heartbeat failed: UART not open.")
+                return
+            if moving is False and not self.is_moving:
+                return
+            self.uart.write(frame)
+            if moving is not None:
+                self.is_moving = moving
+
     def send_heartbeat(self):
-        if not self.is_connected():
-            raise serial.SerialException("Heartbeat failed: UART not open.")
-        self.uart.write(b'\xa0')
+        self._write_frame(b"\xa0", required=True)
 
     def _serial_listener(self):
         print("[硬件] 串口监听线程已开始。")
@@ -92,21 +114,15 @@ class TransBelt:
                 if self.uart.in_waiting > 0:
                     header = self.uart.read(1)
                     if header == b'\x5a':
-                        # ▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼ 【修改】 ▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼
-                        # 简化满载信号处理逻辑，直接更新状态，不再关心时间戳
                         payload = self.uart.read(4)
                         if len(payload) == 4:
-                            # 硬件接线定义：[有害, 可回收, 其他, 厨余]
                             # UI显示顺序：   [有害, 可回收, 其他, 厨余] (manzai_garbage_types)
                             # payload字节顺序对应：[可回收, 有害, 厨余, 其他] (根据之前逻辑反推)
-                            # 转换为UI顺序：
                             new_status = [bool(payload[1]), bool(payload[0]), bool(payload[3]), bool(payload[2])]
                             print(f"[UART RX] 接收到满载信号: 5a {payload.hex(' ')} -> 解析为: {new_status}")
                             with self.lock:
                                 self.full_status = new_status
-                        # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲ 【修改】 ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
                     elif header == b'\x6a':
-                        # ... 阻塞信号处理逻辑不变 ...
                         payload = self.uart.read(1)
                         print(f"[UART RX] 接收到阻塞信号: 6a {payload.hex(' ')}")
                         if payload == b'\x01':
@@ -133,74 +149,52 @@ class TransBelt:
             self.block_event.wait()
             print("[系统状态] 阻塞已解除，处理线程继续执行。")
 
-    # ▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼ 【新增】 ▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼
     def check_and_clear_reset_request(self):
-        """
-        线程安全地检查并清除重置请求标志。
-        """
         with self.reset_lock:
             was_requested = self.reset_requested
             self.reset_requested = False
             return was_requested
-    # ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲ 【新增】 ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
 
-    # ... 其他方法保持不变 ...
     def get_full_status(self):
-        with self.lock: return list(self.full_status)
-    # def get_last_full_signal_time(self):
-    #     with self.lock: return self.last_full_signal_time
+        with self.lock:
+            return list(self.full_status)
+
     def find_belts_with_significant_overlap(self, object_box):
-        activated_belts = [];
-        object_x1, _, object_x2, _ = object_box;
-        for i, corners in enumerate(self.belts_corners):
-            belt_x_coords = corners[:, 0];
-            belt_x_min = np.min(belt_x_coords);
-            belt_x_max = np.max(belt_x_coords);
-            overlap_x1 = max(object_x1, belt_x_min);
-            overlap_x2 = min(object_x2, belt_x_max);
-            overlap_width = max(0, overlap_x2 - overlap_x1)
-            if overlap_width > 0: activated_belts.append(i + 1)
-        return sorted(activated_belts)
+        x1, _, x2, _ = object_box
+        return [
+            i for i, corners in enumerate(self.belts_corners, start=1)
+            if min(x2, corners[:, 0].max()) > max(x1, corners[:, 0].min())
+        ]
+
     def send_strategy(self, belt_indices: list, speed: int = 1):
-        if not self.is_connected(): return
-        try:
-            idx = [0] * self.trans_num
-            if belt_indices:
-                for belt_index in belt_indices:
-                    if 1 <= belt_index <= self.trans_num: idx[belt_index - 1] = speed
-            cont = b"\xa5" + bytes(idx)
-            if any(idx): self.uart.write(cont); self.is_moving = True
-        except serial.SerialException:
-            print("[SEND ERROR] send_strategy failed.")
-            raise
+        if not self.is_connected():
+            return
+        speeds = [0] * self.trans_num
+        for index in belt_indices or ():
+            if 1 <= index <= self.trans_num:
+                speeds[index - 1] = speed
+        if any(speeds):
+            self._write_frame(b"\xa5" + bytes(speeds), moving=True)
+
     def send_strategy_back(self):
-        if not self.uart: return
-        cont = b"\xa5\04\04\04\04\04\04\04"
-        print(f"[UART TX] send_strategy_back, Hex: {cont.hex(' ')}")
-        self.uart.write(cont)
-        self.is_moving = True
+        if not self.is_connected():
+            return
+        self._write_frame(b"\xa5\x04\x04\x04\x04\x04\x04\x04", moving=True)
+
     def stop_trans(self):
-        if not self.is_connected() or not self.is_moving: return
-        try:
-            print("[发送指令] stop_trans -> 停止所有传送带")
-            self.uart.write(b"\xa5\x00\x00\x00\x00\x00\x00\x00")
-            self.is_moving = False
-        except serial.SerialException:
-            print("[SEND ERROR] stop_trans failed.")
-            raise
+        self._write_frame(b"\xa5\x00\x00\x00\x00\x00\x00\x00", moving=False)
+
     def open_gate(self):
-        if not self.is_connected(): return
-        self.uart.write(b"\xa4\x01")
+        self._write_frame(b"\xa4\x01")
+
     def close_gate(self):
-        if not self.is_connected(): return
-        self.uart.write(b"\xa4\x00")
+        self._write_frame(b"\xa4\x00")
+
     def send_garbage_type(self, idx: int):
-        if not self.is_connected(): return
         command_byte = self.HARDWARE_COMMAND_MAP.get(idx)
-        if command_byte: self.uart.write(b"\xa6" + command_byte)
+        if command_byte:
+            self._write_frame(b"\xa6" + command_byte)
 
-
-# ... manual_control_main 部分无需修改 ...
 
 def print_help_menu():
     """打印操作菜单"""
@@ -216,28 +210,26 @@ def print_help_menu():
     print("  输入 'd':  控制挡板开启 (例如: 输入 'd')")
     print("  输入 'c':  控制挡板关闭 (例如: 输入 'c')")
     print("\n--- 分类指令控制 ---")
-    print("  输入 'w':           发送“可回收垃圾”指令 (类别 0)")
-    print("  输入 'e':           发送“厨余垃圾”指令 (类别 1)")
-    print("  输入 'r':           发送“有害垃圾”指令 (类别 2)")
-    print("  输入 't':           发送“其他垃圾”指令 (类别 3)")
+    print("  输入 'w':           发送“可回收垃圾”指令 (类别 3)")
+    print("  输入 'e':           发送“有害垃圾”指令 (类别 0)")
+    print("  输入 'r':           发送“厨余垃圾”指令 (类别 7)")
+    print("  输入 't':           发送“其他垃圾”指令 (类别 10)")
     print("\n--- 其他 ---")
     print("  输入 'help':        显示此帮助菜单")
     print("  输入 'q' 或 'quit': 退出程序")
     print("=" * 60)
 
 
-def manual_control_main():
+def manual_control_main(controller_class=TransBelt):
     """手动控制主函数"""
 
-    trans_controller = TransBelt()
+    trans_controller = controller_class()
 
-    # --- 核心修改点：调用硬件初始化 ---
     print("正在初始化硬件...")
     if not trans_controller.initialize_hardware():
         print("[错误] 硬件初始化失败，无法启动手动控制模式。")
         return  # 如果硬件初始化失败，直接退出
     print("硬件初始化成功！")
-    # --- 修改结束 ---
 
     print_help_menu()
 
@@ -287,9 +279,7 @@ def manual_control_main():
         except Exception as e:
             print(f"[运行时错误] 发生异常: {e}")
 
-    if trans_controller.uart and trans_controller.uart.isOpen():
-        trans_controller.uart.close()
-        print("串口已关闭。")
+    trans_controller.shutdown()
     print("程序已停止。")
 
 

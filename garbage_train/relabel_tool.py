@@ -1,20 +1,32 @@
+import argparse
 import sys
-import os
 from pathlib import Path
+
+BASE = Path(__file__).resolve().parent
+IMAGE_DIR = BASE / "data/dataset_refine/images/train"
+LABEL_DIR = BASE / "outputs/predicted_labels"
+CLASS_FILE = BASE / "garbage_type.txt"
+
+
+def parse_args():
+    parser = argparse.ArgumentParser(description="用 Qt 检查和修改 YOLO 标签，保存时写回指定标签目录",
+                                     formatter_class=argparse.ArgumentDefaultsHelpFormatter)
+    parser.add_argument("--images-dir", type=Path, default=IMAGE_DIR, help="图片目录")
+    parser.add_argument("--labels-dir", type=Path, default=LABEL_DIR, help="标签目录")
+    parser.add_argument("--class-file", type=Path, default=CLASS_FILE, help="类别名称文件")
+    return parser.parse_args()
+
+
+if __name__ == "__main__":
+    args = parse_args()
+    IMAGE_DIR, LABEL_DIR, CLASS_FILE = args.images_dir, args.labels_dir, args.class_file
+
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QLabel, QVBoxLayout, QHBoxLayout,
     QRadioButton, QGroupBox, QPushButton, QStatusBar, QGridLayout, QButtonGroup
 )
 from PySide6.QtGui import QPixmap, QPainter, QPen, QColor, QFont, QKeySequence, QShortcut
 from PySide6.QtCore import Qt, QSize
-
-# --- 1. 配置您的路径 ---
-IMAGE_DIR = Path(
-    r"E:\大学学习资料\上课\竞赛\2025年中国大学生工程实践与创新能力大赛\智能垃圾桶\garbage_train\data\test82\images\train")
-LABEL_DIR = Path(
-    r"E:\大学学习资料\上课\竞赛\2025年中国大学生工程实践与创新能力大赛\智能垃圾桶\garbage_train\data\test82\labels\train")
-CLASS_FILE = Path(
-    r"E:\大学学习资料\上课\竞赛\2025年中国大学生工程实践与创新能力大赛\智能垃圾桶\garbage_train\garbage_type.txt")
 
 # --- 可自定义的显示配置 ---
 BOX_COLOR = QColor(0, 255, 0, 200)
@@ -144,7 +156,9 @@ class LabelingApp(QMainWindow):
             self.statusBar().showMessage("错误: 图片或标签目录不存在")
             return
 
-        for img_path in sorted(IMAGE_DIR.glob("*.jpg")):
+        for img_path in sorted(IMAGE_DIR.iterdir()):
+            if img_path.suffix.lower() not in {".jpg", ".jpeg", ".png"}:
+                continue
             label_path = LABEL_DIR / f"{img_path.stem}.txt"
             if label_path.exists():
                 self.image_paths.append(img_path)
@@ -327,7 +341,7 @@ class LabelingApp(QMainWindow):
 
 
 if __name__ == '__main__':
-    app = QApplication(sys.argv)
+    app = QApplication([sys.argv[0]])
 
     app.setStyleSheet(f"""
         QRadioButton::indicator {{

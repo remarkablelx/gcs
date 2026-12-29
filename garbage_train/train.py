@@ -1,35 +1,31 @@
-from multiprocessing import Process, freeze_support, set_start_method
-from ultralytics import YOLO
+import argparse
+from multiprocessing import freeze_support
+from pathlib import Path
+
+BASE = Path(__file__).resolve().parent
 
 
-# model = YOLO("yolo11s.pt")
-model = YOLO("yolo11n.pt")
-# model = YOLO(r"E:\大学学习资料\上课\竞赛\2025年中国大学生工程实践与创新能力大赛\智能垃圾桶\garbage_train\runs\detect\train\weights\last.pt")  # Load a pre-trained model
+def train(model=BASE / "yolo11n.pt", data=BASE / "dataset.yaml", epochs=150, project=BASE / "runs/detect"):
+    from ultralytics import YOLO
 
-def train():
-    results = model.train(
-        data="dataset.yaml",
-        epochs=150,  # 设置新的总epoch数
-        # lr0=0.0005,  # 使用更低的学习率
-        # lrf=0.00005,  # 最终学习率
-        # batch=16,
-        # imgsz=640,
-        # optimizer='AdamW'  # 明确指定优化器
-    )
+    return YOLO(str(model)).train(data=str(Path(data).resolve()), epochs=epochs, project=str(project))
 
-    print("训练结束")
-    # print("新训练结束")
-    # print("增量训练结束")
 
-if __name__ == '__main__':
-    # For spawn and forkserver methods, use freeze_support
+def main():
+    parser = argparse.ArgumentParser(description="训练 YOLO 垃圾分类检测模型",
+                                     formatter_class=argparse.ArgumentDefaultsHelpFormatter)
+    parser.add_argument("--model", type=Path, default=BASE / "yolo11n.pt", help="初始权重")
+    parser.add_argument("--data", type=Path, default=BASE / "dataset.yaml", help="数据集配置")
+    parser.add_argument("--epochs", type=int, default=150, help="训练轮数")
+    parser.add_argument("--project", type=Path, default=BASE / "runs/detect", help="训练结果根目录")
+    args = parser.parse_args()
+    if args.epochs < 1:
+        parser.error("训练轮数必须为正整数")
+    if not args.data.is_file():
+        parser.error(f"数据集配置不存在：{args.data}")
+    train(**vars(args))
+
+
+if __name__ == "__main__":
     freeze_support()
-
-    # Set the start method if not using default
-    set_start_method('spawn')
-
-    # Now create and start the process
-    p = Process(target=train)
-    p.start()
-    p.join()
-
+    main()

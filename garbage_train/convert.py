@@ -1,7 +1,24 @@
-from ultralytics import YOLO
+import argparse
+from pathlib import Path
 
-# Load the YOLOv8 model
-model = YOLO(R'E:\大学学习资料\上课\竞赛\2025年中国大学生工程实践与创新能力大赛\智能垃圾桶\garbage_train\runs\detect\83ex13_150epoch\weights\best.pt')
+BASE = Path(__file__).resolve().parent
 
-# Export the model to ONNX format
-model.export(format="onnx", imgsz=320)
+
+def main():
+    parser = argparse.ArgumentParser(description="将 YOLO 权重导出为同目录下的 ONNX 模型",
+                                     formatter_class=argparse.ArgumentDefaultsHelpFormatter)
+    parser.add_argument("--model", type=Path, default=BASE / "runs/detect/train/weights/best.pt", help="训练好的权重")
+    parser.add_argument("--imgsz", type=int, default=320, help="推理输入尺寸")
+    args = parser.parse_args()
+    if not args.model.is_file():
+        parser.error(f"模型文件不存在：{args.model}")
+    if args.imgsz < 1:
+        parser.error("输入尺寸必须为正整数")
+
+    from ultralytics import YOLO
+
+    YOLO(str(args.model)).export(format="onnx", imgsz=args.imgsz)
+
+
+if __name__ == "__main__":
+    main()
